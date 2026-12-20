@@ -38,7 +38,7 @@ const STOPS = [
     bg: '#3D5A43', ink: '#F1E9DA', vf: [.5, .55], price: 22, body: 3, acid: 1 },
   { id: 'boquete', n: '04', name: 'BOQUETE', country: 'Panama', lat: 8.78, ns: 'N', lon: 82.43, ew: 'W', variety: 'Geisha', process: 'Washed', roast: 'Light', alt: '1,600–1,900 m',
     line: 'Geisha was collected in Ethiopia’s Gesha forest in the 1930s, and found its fame in Panama’s clouds. The route closes where it began.', notes: 'Jasmine · Bergamot · White peach', short: 'Jasmine, peach',
-    bg: '#C9D1BD', ink: '#173A34', vf: [.5, .5], price: 46, body: 1, acid: 3 },
+    bg: '#C9D1BD', ink: '#173A34', openInk: '#173A34', vf: [.5, .5], price: 46, body: 1, acid: 3 },
 ];
 const GEAR = { grinder: { name: 'Hand Grinder', price: 89, img: 'assets/icons/icon-grinder.png' }, cup: { name: 'Stoneware Cup', price: 28, img: 'assets/icons/icon-cup.png' }, dripper: { name: 'Ceramic Dripper', price: 34, img: null } };
 const GRINDS = ['Whole beans', 'Espresso', 'Moka', 'Pour-over', 'French press'];
@@ -117,7 +117,7 @@ function headerTone() {
   // a solid bar once we leave the hero, so the header never sits on top of a headline; clear over the journey and the shelf photo
   let bg = '';
   if (scrollY > innerHeight * .85) {
-    const inPhoto = secCache.some(({ s, top, h }) => (s.id === 'journey' || s.id === 'shelf') && top <= y && top + h > y);
+    const inPhoto = secCache.some(({ s, top, h }) => s.id === 'journey' && top <= y && top + h > y);
     bg = inPhoto ? '' : tone === '#F1E9DA' ? 'dark' : 'light';
   }
   if (hdr.dataset.bg !== bg) hdr.dataset.bg = bg;
@@ -282,7 +282,7 @@ function jLocal() { const P = clamp(J.smooth) * 4; const i = Math.min(3, Math.fl
 function drawStop(i, p, now) {
   const s = STOPS[i], c = J.scene.getContext('2d'), W = J.W, H = J.H, phone = W / JDPR() < 700;
   const mx = PT.ex, my = PT.ey;                                     // the pointer moves the camera a little: far moves less than near
-  const archIn = ease(seg(p, .08, .17)), open = ease(seg(p, .28, .42)), inside = seg(p, .42, .9), out = seg(p, .93, 1);
+  const archIn = ease(seg(p, .035, .13)), open = ease(seg(p, .28, .42)), inside = seg(p, .42, .9), out = seg(p, .93, 1);
   const prevBg = i === 0 ? '#F1E9DA' : STOPS[i - 1].bg, nextBg = i === 3 ? '#173A34' : STOPS[i + 1].bg;
   c.setTransform(1, 0, 0, 1, 0, 0);
   c.fillStyle = mix(prevBg, s.bg, ease(seg(p, .0, .07))); c.fillRect(0, 0, W, H);
@@ -294,7 +294,8 @@ function drawStop(i, p, now) {
   const drawName = alpha => {
     if (alpha <= 0) return;
     c.save(); c.globalAlpha = alpha; c.font = `${size}px Parmyo`; c.textAlign = 'center'; c.textBaseline = 'alphabetic';
-    c.fillStyle = open < .5 ? s.ink : '#F1E9DA';
+    c.fillStyle = open < .5 ? s.ink : (s.openInk || '#F1E9DA');
+    if (open >= .5 && !s.openInk) { c.shadowColor = 'rgba(15,8,3,.45)'; c.shadowBlur = size * .18; }
     c.fillText(s.name, W / 2 - mx * W * .012 * open, lerp(phone ? H * .5 : H * .62, H * .66, open) - lerp(0, H * .04, inside) - my * H * .01 * open); c.restore();
   };
   if (open < .5) drawName(archIn * (1 - open * 2) * (1 - out));
@@ -318,6 +319,11 @@ function drawStop(i, p, now) {
       c.fillStyle = vg; c.fillRect(0, 0, W, H);
       const tg = c.createLinearGradient(0, 0, 0, H * .25); tg.addColorStop(0, `rgba(20,12,6,${.3 * open})`); tg.addColorStop(1, 'rgba(20,12,6,0)');
       c.fillStyle = tg; c.fillRect(0, 0, W, H);
+      // a local shade under the story (bottom right) and the coordinates (bottom left), so white text never sits on fog or sunlit floor
+      for (const [gx, gy, gr] of [[W * .9, H * .95, Math.max(W, H) * .42], [W * .08, H * .97, Math.max(W, H) * .3]]) {
+        const rg = c.createRadialGradient(gx, gy, 0, gx, gy, gr); rg.addColorStop(0, `rgba(14,8,4,${.55 * open})`); rg.addColorStop(1, 'rgba(14,8,4,0)');
+        c.fillStyle = rg; c.fillRect(0, 0, W, H);
+      }
     }
     c.restore();
   }
@@ -359,8 +365,11 @@ function jHud(i, p, st) {
     H$.dots.forEach((d, k) => d.classList.toggle('on', k <= i));
     STOPS.forEach((o, k) => { const v = vids[o.id]; if (k === i || k === i + 1) { if (v.preload !== 'auto') v.preload = 'auto'; } if (k === i) v.play().catch(() => {}); else v.pause(); });
   }
-  const nav = ease(seg(p, .08, .28));
-  H$.coord.textContent = `${(s.lat * nav).toFixed(2)}°${s.ns} ${(s.lon * nav).toFixed(2)}°${s.ew}`;
+  // the counter travels from the last stop to this one, so the numbers themselves tell the route
+  const nav = ease(seg(p, .02, .28)), prev = STOPS[i - 1];
+  const sLon = o => o.ew === 'W' ? -o.lon : o.lon;
+  const lat = lerp(prev ? prev.lat : 0, s.lat, nav), lon = lerp(prev ? sLon(prev) : 0, sLon(s), nav);
+  H$.coord.textContent = `${Math.abs(lat).toFixed(2)}°${lat < 0 ? 'S' : 'N'} ${Math.abs(lon).toFixed(2)}°${lon < 0 ? 'W' : 'E'}`;
   H$.label.textContent = nav < 1 ? 'Arriving' : `${s.name[0] + s.name.slice(1).toLowerCase()} · ${s.variety} · ${s.process.split(',')[0]}`;
   const col = st.open > .5 ? '#F1E9DA' : s.ink;
   const hudCol = st.out > .6 ? (i === 3 ? '#F1E9DA' : STOPS[i + 1].ink) : col;
@@ -396,7 +405,7 @@ function buildPassport() {
     const anchor = i === 1 ? 'start' : i === 3 ? 'end' : 'middle';
     return `<circle cx="${x}" cy="${y}" r="9" fill="#F1E9DA" stroke="#A0471F" stroke-width="2.5"/><circle cx="${x}" cy="${y}" r="3.5" fill="#A0471F"/><text x="${lx}" y="${ly + (i === 0 ? -4 : i === 2 ? 14 : 4)}" text-anchor="${anchor}">${s.n} ${s.name}</text>`;
   }).join('');
-  $('#pCircle').innerHTML = `<svg viewBox="0 0 400 400" role="img" aria-label="The route is a circle: Harar, Haraz, Sumatra, Boquete, and back to Ethiopia"><circle class="trail" cx="${cx}" cy="${cy}" r="${R}"/>${beans}${pts}<text x="200" y="196" text-anchor="middle" class="big">ET → ET</text><text x="200" y="222" text-anchor="middle">The route closes</text><text x="200" y="240" text-anchor="middle">where it began</text></svg>`;
+  $('#pCircle').innerHTML = `<svg viewBox="-70 -10 540 420" role="img" aria-label="The route is a circle: Harar, Haraz, Sumatra, Boquete, and back to Ethiopia"><circle class="trail" cx="${cx}" cy="${cy}" r="${R}"/>${beans}${pts}<text x="200" y="196" text-anchor="middle" class="big">ET → ET</text><text x="200" y="222" text-anchor="middle">The route closes</text><text x="200" y="240" text-anchor="middle">where it began</text></svg>`;
   new IntersectionObserver((es, o) => es.forEach(e => {
     if (!e.isIntersecting) return; o.disconnect();
     $$('.pstamp').forEach((p, i) => setTimeout(() => p.classList.add('in'), 250 + i * 420));
@@ -472,7 +481,7 @@ function tagsToggle(sp) {
 function buildCards() {
   $('#cards').innerHTML = STOPS.map(s => `
   <article class="card rv" id="card-${s.id}">
-    <div class="ph"><span class="pop" aria-hidden="true">${[1, 2, 3, 4, 5, 6].map(k => `<img src="assets/beans/bean-0${k}.png" alt="" style="--dx:${(k - 3.5) * 26}px;--dy:${-60 - (k % 3) * 26}px;--rz:${(k % 2 ? 1 : -1) * (120 + k * 30)}deg;--dl:${k * 35}ms">`).join('')}</span><span class="fr"><img class="bag" style="--cx:${{ harar: '53.5%', haraz: '50.5%', sumatra: '53%', boquete: '50%' }[s.id]}" src="assets/shelf/bag-${s.id}.jpg" alt="${s.name[0] + s.name.slice(1).toLowerCase()} coffee bag, ${s.country}" width="800" height="1000" loading="lazy"></span><div class="mini">${stampSVG(s, 'cs' + s.id)}</div></div>
+    <div class="ph"><span class="pop" aria-hidden="true">${[1, 2, 3, 4, 5, 6].map(k => `<img src="assets/beans/bean-0${k}.png" alt="" style="--dx:${(k - 3.5) * 26}px;--dy:${-60 - (k % 3) * 26}px;--rz:${(k % 2 ? 1 : -1) * (120 + k * 30)}deg;--dl:${k * 35}ms">`).join('')}</span><span class="fr"><img class="bag" style="--cx:${{ harar: '49%', haraz: '50.5%', sumatra: '50.5%', boquete: '49.5%' }[s.id]}" src="assets/shelf/bag-${s.id}.jpg" alt="${s.name[0] + s.name.slice(1).toLowerCase()} coffee bag, ${s.country}" width="800" height="1000" loading="lazy"></span><div class="mini">${stampSVG(s, 'cs' + s.id)}</div></div>
     <div class="meta mono"><span>Stop ${s.n}</span><span>${s.country}</span></div>
     <h3 class="disp">${s.name}</h3>
     <p class="notes">${s.notes}</p>
