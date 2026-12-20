@@ -637,10 +637,11 @@ let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(res
 (async () => {
   requestAnimationFrame(loaderFrame);
   const t0 = performance.now(); let done = 0;
-  const tick = p => p.finally(() => { done++; loader.progress = done / 4; });
-  const fontP = Promise.all([document.fonts.load('100px Parmyo'), document.fonts.load('500 12px "DM Mono"'), document.fonts.load('400 16px "Instrument Sans"')]).catch(() => {});
-  await tick(loadSprites());
-  await Promise.all([tick(fontP), tick(buildStop(STOPS[0]).catch(() => {})), tick(load('assets/beans/big-01.png').catch(() => {}))]);
+  // the loader waits only for what the first screen needs: the bean photos and the fonts (never more than a few seconds)
+  const tick = p => p.finally(() => { done++; loader.progress = done / 2; });
+  const timeout = ms => new Promise(r => setTimeout(r, ms));
+  const fontP = Promise.race([Promise.all([document.fonts.load('100px Parmyo'), document.fonts.load('500 12px "DM Mono"'), document.fonts.load('400 16px "Instrument Sans"')]).catch(() => {}), timeout(5000)]);
+  await Promise.all([tick(loadSprites().catch(() => {})), tick(fontP)]);
   buildPassport(); buildCards(); buildTags(); buildGrind(); renderCart(); watchReveal(); buildFooterWord();
   resizeAll();
   const wait = Math.max(0, (reduce ? 300 : 1900) - (performance.now() - t0));
@@ -651,7 +652,9 @@ let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(res
     if (lenis) lenis.start();
     cacheSections(); setTimeout(cacheSections, 1500);
     setTimeout(() => loader.el.remove(), 1300);
-    STOPS.slice(1).forEach(s => buildStop(s).catch(() => {}));
+    // everything else loads behind the hero, in the order the visitor will meet it
+    (async () => { for (const s of STOPS) await buildStop(s).catch(() => {}); })();
+    setTimeout(() => { vids.harar.preload = 'auto'; vids.harar.load(); }, 1200);
     if (location.hash && location.hash.length > 1) { const t = document.getElementById(location.hash.slice(1)); if (t) setTimeout(() => t.scrollIntoView(), 60); }
   }, wait);
   window.__detour = { J, SH, hero, STOPS, show: p => { const r = J.sec; scrollTo(0, r.offsetTop + (r.offsetHeight - innerHeight) * p); } };
